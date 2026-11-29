@@ -1,5 +1,7 @@
 package io.github.csharphuang2024.bgeargaandroid.ui
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -20,7 +22,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import io.github.csharphuang2024.bgeargaandroid.data.DocumentKind
+import io.github.csharphuang2024.bgeargaandroid.data.DocumentRecord
 
 /** 统一的卡片区块。 */
 @Composable
@@ -53,7 +58,7 @@ fun InfoLine(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = label,
-            modifier = Modifier.width(72.dp),
+            modifier = Modifier.width(76.dp),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -115,7 +120,38 @@ fun StatusBanner(controller: AppController, onRetry: () -> Unit) {
     }
 }
 
+fun decodeSampledBitmap(path: String?, maxSize: Int): Bitmap? {
+    if (path == null) return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / sample > maxSize || bounds.outHeight / sample > maxSize) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    return runCatching { BitmapFactory.decodeFile(path, options) }.getOrNull()
+}
+
+/** 文档类型徽标。 */
 @Composable
-fun PrimaryButton(text: String, enabled: Boolean, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled) { Text(text) }
+fun KindBadge(kind: DocumentKind, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.small,
+        modifier = modifier,
+    ) {
+        Text(
+            kind.badge,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelMedium,
+        )
+    }
+}
+
+@Composable
+fun mediaColor(kind: DocumentKind): Color = when (kind) {
+    DocumentKind.IMAGE -> MaterialTheme.colorScheme.primary
+    DocumentKind.VIDEO -> MaterialTheme.colorScheme.secondary
+    DocumentKind.AUDIO -> MaterialTheme.colorScheme.tertiary
+    else -> MaterialTheme.colorScheme.primary
 }

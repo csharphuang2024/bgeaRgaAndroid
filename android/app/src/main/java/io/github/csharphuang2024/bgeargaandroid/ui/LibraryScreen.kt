@@ -2,6 +2,7 @@ package io.github.csharphuang2024.bgeargaandroid.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,8 +31,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.csharphuang2024.bgeargaandroid.data.DocumentInfo
+import io.github.csharphuang2024.bgeargaandroid.data.DocumentRecord
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -41,31 +43,32 @@ fun LibraryScreen(controller: AppController, scope: CoroutineScope) {
         if (uris.isNotEmpty()) scope.launch { controller.importUris(uris) }
     }
     var showPaste by rememberSaveable { mutableStateOf(false) }
-    var pendingDelete by remember { mutableStateOf<String?>(null) }
+    var pendingDelete by remember { mutableStateOf<DocumentRecord?>(null) }
+    var renaming by remember { mutableStateOf<DocumentRecord?>(null) }
+    var query by rememberSaveable { mutableStateOf(controller.documentQuery) }
+    val page = controller.documentsPage
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             ScreenCard(
                 title = "导入知识",
-                subtitle = "UTF-8 的 TXT / Markdown，单个文件不超过 2 MiB；同名文件会替换旧内容",
+                subtitle = "支持 TXT / Markdown / PDF / Word / Excel / PPT / 图片 / 视频 / 音频；同名且内容哈希一致才覆盖，否则追加为新文档",
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { picker.launch(arrayOf("*/*")) },
-                        enabled = controller.ready,
-                    ) { Text("选择文件") }
-                    OutlinedButton(
-                        onClick = { showPaste = true },
-                        enabled = controller.ready,
-                    ) { Text("粘贴文本") }
+                    Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = controller.ready && !controller.busy) {
+                        Text("选择文件")
+                    }
+                    OutlinedButton(onClick = { showPaste = true }, enabled = controller.ready && !controller.busy) {
+                        Text("粘贴文本")
+                    }
                 }
                 OutlinedButton(
                     onClick = { scope.launch { controller.importSample() } },
-                    enabled = controller.ready,
+                    enabled = controller.ready && !controller.busy,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("导入示例文档（公司制度.md）") }
                 if (controller.status.isNotEmpty()) {
@@ -79,52 +82,78 @@ fun LibraryScreen(controller: AppController, scope: CoroutineScope) {
         }
 
         item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("搜索文档名称") },
+                    singleLine = true,
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { scope.launch { controller.refreshDocuments(1, query) } }) { Text("搜索") }
+            }
+        }
+
+        item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("知识文档", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "共 ${controller.documents.size} 个来源",
-                    style = MaterialTheme.typography.bodySmall,
+                    "共 ${page.total} 个 · 第 ${page.page}/${page.pageCount} 页",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
 
-        if (controller.documents.isEmpty()) {
+        if (page.items.isEmpty()) {
             item {
                 Text(
-                    "还没有文档。可以先导入示例，或从手机里选择 TXT / Markdown 文件。",
+                    "还没有文档。可以导入示例，或从手机选择各种格式的文件。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         } else {
-            items(controller.documents, key = { it.source }) { document ->
-                DocumentRow(document, onDelete = { pendingDelete = document.source })
-            }
-        }
-
-        controller.selfTestReport?.let { report ->
-            item {
-                ScreenCard(title = "诊断自检结果") {
-                    Text(report, style = MaterialTheme.typography.labelSmall)
-                }
+            items(page.items, key = { it.id }) { document ->
+                DocumentRow(
+                    document = document,
+                    onPreview = { scope.launch { controller.openPreview(document.id) } },
+                    onOpen = { controller.openOriginal(document.id) },
+                    onRename = { renaming = document },
+                    onDelete = { pendingDelete = document },
+                )
             }
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    "数据库：${controller.databasePath}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "分块 300 字符 / 重叠 50 字符 · 只保存文本块与向量，请保留原文件",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = { scope.launch { controller.refreshDocuments(page.page - 1, controller.documentQuery) } },
+                    enabled = page.hasPrev,
+                ) { Text("上一页") }
+                Text("${page.page} / ${page.pageCount}", style = MaterialTheme.typography.labelMedium)
+                TextButton(
+                    onClick = { scope.launch { controller.refreshDocuments(page.page + 1, controller.documentQuery) } },
+                    enabled = page.hasNext,
+                ) { Text("下一页") }
             }
+        }
+
+        item {
+            Text(
+                "数据库：${controller.databasePath}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 
@@ -138,43 +167,76 @@ fun LibraryScreen(controller: AppController, scope: CoroutineScope) {
         )
     }
 
-    val deleting = pendingDelete
-    if (deleting != null) {
+    renaming?.let { document ->
+        RenameDialog(
+            document = document,
+            onDismiss = { renaming = null },
+            onConfirm = { name ->
+                renaming = null
+                scope.launch { controller.renameDocument(document.id, name) }
+            },
+        )
+    }
+
+    pendingDelete?.let { document ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("删除文档") },
-            text = { Text("将从索引中删除「$deleting」的全部文本块与向量，此操作不可撤销。") },
+            text = { Text("将删除「${document.displayName}」的文本块、向量与原始文件，此操作不可撤销。") },
             confirmButton = {
                 TextButton(onClick = {
                     pendingDelete = null
-                    scope.launch { controller.deleteDocument(deleting) }
+                    scope.launch { controller.deleteDocument(document.id) }
                 }) { Text("删除") }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
-            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } },
         )
     }
 }
 
 @Composable
-private fun DocumentRow(document: DocumentInfo, onDelete: () -> Unit) {
-    Card {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+private fun DocumentRow(
+    document: DocumentRecord,
+    onPreview: () -> Unit,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onPreview),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(document.source, style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "${document.chunks} 个文本块",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                KindBadge(document.kind)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        document.displayName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${document.kind.label} · ${document.sizeText} · ${document.chunkCount} 个文本块",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            TextButton(onClick = onDelete) { Text("删除") }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onOpen) { Text("打开") }
+                TextButton(onClick = onPreview) { Text("预览") }
+                TextButton(onClick = onRename) { Text("改名") }
+                TextButton(onClick = onDelete) { Text("删除") }
+            }
         }
     }
 }
@@ -191,7 +253,7 @@ private fun PasteDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Un
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("文件名（.txt / .md）") },
+                    label = { Text("文件名（带扩展名，如 笔记.md）") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -206,11 +268,27 @@ private fun PasteDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Un
                 )
             }
         },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(name, text) }) { Text("导入") }
+        confirmButton = { TextButton(onClick = { onConfirm(name, text) }) { Text("导入") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun RenameDialog(document: DocumentRecord, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    var name by rememberSaveable(document.id) { mutableStateOf(document.displayName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("重命名") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("显示名") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
+        confirmButton = { TextButton(onClick = { onConfirm(name.trim()) }) { Text("保存") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
 }

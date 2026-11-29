@@ -1,8 +1,14 @@
 package io.github.csharphuang2024.bgeargaandroid.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,21 +38,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
+import io.github.csharphuang2024.bgeargaandroid.data.AppSettings
+import io.github.csharphuang2024.bgeargaandroid.service.McpService
 
 class MainActivity : ComponentActivity() {
 
     companion object {
-        /** adb shell am start -n .../.ui.MainActivity --ez selftest true 触发诊断自检 */
+        /** adb shell am start ... --ez selftest true 触发 BGE 自检 */
         const val EXTRA_SELF_TEST = "selftest"
-        /** adb shell am start ... --ez gentest true 触发本地生成自检（缺模型时自动下载） */
+        /** --ez gentest true 触发本地生成自检（缺模型时自动下载） */
         const val EXTRA_GEN_TEST = "gentest"
-        /** adb shell am start ... --ez dlmodel true 触发默认模型下载自检 */
+        /** --ez dlmodel true 触发默认模型下载自检 */
         const val EXTRA_DOWNLOAD_TEST = "dlmodel"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (AppSettings(this).mcpEnabled) McpService.start(this)
         val selfTest = intent?.getBooleanExtra(EXTRA_SELF_TEST, false) == true
         val genTest = intent?.getBooleanExtra(EXTRA_GEN_TEST, false) == true
         val dlTest = intent?.getBooleanExtra(EXTRA_DOWNLOAD_TEST, false) == true
@@ -69,15 +79,34 @@ private fun AppRoot(selfTest: Boolean = false, genTest: Boolean = false, dlTest:
     val context = LocalContext.current
     val controller = remember { AppController(context) }
     val scope = rememberCoroutineScope()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         controller.initialize()
         if (selfTest) controller.runSelfTest()
         if (genTest) controller.runGenerationSelfTest()
         if (dlTest) controller.runDownloadSelfTest()
     }
+    LaunchedEffect(tab) {
+        if (tab == 0 && controller.ready) {
+            controller.refreshDocuments(controller.documentsPage.page, controller.documentQuery)
+        }
+    }
 
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val preview = controller.preview
+    if (preview != null) {
+        BackHandler { controller.closePreview() }
+        PreviewScreen(controller, scope, preview)
+        return
+    }
 
     Scaffold(
         topBar = {
@@ -86,7 +115,7 @@ private fun AppRoot(selfTest: Boolean = false, genTest: Boolean = false, dlTest:
                     Column {
                         Text("本地知识库", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "BGE 中文 + sqlite-vec · 离线检索",
+                            "BGE + sqlite-vec + llama.cpp · 全离线",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -144,9 +173,7 @@ private fun AppRoot(selfTest: Boolean = false, genTest: Boolean = false, dlTest:
     if (error != null) {
         AlertDialog(
             onDismissRequest = { controller.clearError() },
-            confirmButton = {
-                TextButton(onClick = { controller.clearError() }) { Text("知道了") }
-            },
+            confirmButton = { TextButton(onClick = { controller.clearError() }) { Text("知道了") } },
             title = { Text("提示") },
             text = { Text(error) },
         )

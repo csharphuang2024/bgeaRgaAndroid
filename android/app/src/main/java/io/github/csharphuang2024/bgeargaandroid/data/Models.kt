@@ -16,6 +16,8 @@ data class SearchResult(
     val chunkIndex: Int,
     val text: String,
     val distance: Double,
+    val documentId: Long = 0L,
+    val kind: String = "TEXT",
 )
 
 /** 知识库里的一个文档来源（Android 上为「导入：文件名」）。 */

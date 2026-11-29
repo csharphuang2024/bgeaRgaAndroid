@@ -10,27 +10,18 @@ import java.nio.ByteOrder
 import kotlin.math.sqrt
 
 /**
- * 基于 SQLite + [sqlite-vec](https://github.com/asg017/sqlite-vec) 的向量库，表结构与 Python 版完全一致：
+ * SQLite + sqlite-vec 向量库，同时承担文档元数据与对话历史的持久化。
  *
- * ```sql
- * CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
- * CREATE TABLE chunks (id INTEGER PRIMARY KEY, source TEXT NOT NULL, chunk_index INTEGER NOT NULL,
- *                      text TEXT NOT NULL, UNIQUE(source, chunk_index));
- * CREATE VIRTUAL TABLE chunk_vectors USING vec0(embedding float[512]);
- * ```
- *
- * 系统自带的 Android SQLite 不允许 `load_extension()`，所以这里使用打包的
- * requery/sqlite-android（libsqlite3x.so）以及 sqlite-vec 官方 Android aarch64 扩展
- * （libsqlitevec.so，入口 `sqlite3_vec_init`）。
+ * 表结构与 Python 版保持一致（metadata / chunks / chunk_vectors），
+ * 另外新增 documents（文档元数据，含文件路径、哈希、类型）与 conversations（对话历史）。
  */
 class SqliteVecStore(
     private val databasePath: String,
-    private val modelIdentity: String,
+    modelIdentity: String,
     private val dimensions: Int,
-    private val nativeLibraryDir: String,
+    nativeLibraryDir: String,
 ) : VectorStore {
 
-    /** sqlite-vec 版本号（来自 `vec_version()`）。 */
     var vecVersion: String = "unknown"
         private set
 
@@ -54,10 +45,7 @@ class SqliteVecStore(
         val opened = try {
             SQLiteDatabase.openDatabase(configuration, null, null)
         } catch (t: Throwable) {
-            throw IllegalStateException(
-                "无法打开数据库或加载 sqlite-vec 扩展：${t.message}",
-                t,
-            )
+            throw IllegalStateException("无法打开数据库或加载 sqlite-vec 扩展：${t.message}", t)
         }
 
         try {
@@ -86,12 +74,41 @@ class SqliteVecStore(
                     opened.endTransaction()
                 }
             }
+
+            opened.execSQL(
+                "CREATE TABLE IF NOT EXISTS documents (" +
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                    "source TEXT NOT NULL UNIQUE, " +
+                    "display_name TEXT NOT NULL, " +
+                    "kind TEXT NOT NULL, " +
+                    "mime TEXT NOT NULL, " +
+                    "file_path TEXT, " +
+                    "content_hash TEXT NOT NULL DEFAULT '', " +
+                    "size_bytes INTEGER NOT NULL DEFAULT 0, " +
+                    "chunk_count INTEGER NOT NULL DEFAULT 0, " +
+                    "created_at INTEGER NOT NULL)",
+            )
+            opened.execSQL("CREATE INDEX IF NOT EXISTS idx_documents_name ON documents(display_name)")
+            opened.execSQL(
+                "CREATE TABLE IF NOT EXISTS conversations (" +
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                    "title TEXT NOT NULL, " +
+                    "messages_json TEXT NOT NULL DEFAULT '[]', " +
+                    "created_at INTEGER NOT NULL, " +
+                    "updated_at INTEGER NOT NULL)",
+            )
             opened.execSQL(
                 "CREATE TABLE IF NOT EXISTS chunks (id INTEGER PRIMARY KEY, source TEXT NOT NULL, " +
                     "chunk_index INTEGER NOT NULL, text TEXT NOT NULL, UNIQUE(source, chunk_index))",
             )
             opened.execSQL(
                 "CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vectors USING vec0(embedding float[$dimensions])",
+            )
+            // 为旧版本数据库里已有的来源补一条文档记录
+            opened.execSQL(
+                "INSERT OR IGNORE INTO documents(source, display_name, kind, mime, content_hash, size_bytes, chunk_count, created_at) " +
+                    "SELECT source, source, 'TEXT', 'text/plain', '', 0, COUNT(*), CAST(strftime('%s','now') AS INTEGER) * 1000 " +
+                    "FROM chunks GROUP BY source",
             )
 
             opened.rawQuery("SELECT vec_version()", null).use { cursor ->
@@ -110,6 +127,9 @@ class SqliteVecStore(
         }
     }
 
+    // ------------------------------------------------------------------
+    // 文档与向量
+    // ------------------------------------------------------------------
     override fun listDocuments(): List<DocumentInfo> {
         val documents = ArrayList<DocumentInfo>()
         db.rawQuery(
@@ -166,7 +186,6 @@ class SqliteVecStore(
         } finally {
             db.endTransaction()
         }
-        Log.i(TAG, "已写入 $source：${chunks.size} 个文本块")
     }
 
     override fun deleteDocument(source: String) {
@@ -189,9 +208,12 @@ class SqliteVecStore(
             require(maxDistance.isFinite() && maxDistance >= 0) { "距离阈值必须为非负有限数值" }
         }
         val literal = blobLiteral(normalize(vector))
-        val sql = "SELECT c.source, c.chunk_index, c.text, v.distance " +
+        val sql = "SELECT c.source, c.chunk_index, c.text, v.distance, " +
+            "COALESCE(d.id, 0) AS doc_id, COALESCE(d.kind, 'OTHER') AS kind " +
             "FROM (SELECT rowid, distance FROM chunk_vectors WHERE embedding MATCH $literal AND k = $limit) AS v " +
-            "JOIN chunks AS c ON c.id = v.rowid ORDER BY v.distance, c.id"
+            "JOIN chunks AS c ON c.id = v.rowid " +
+            "LEFT JOIN documents AS d ON d.source = c.source " +
+            "ORDER BY v.distance, c.id"
 
         val results = ArrayList<SearchResult>()
         db.rawQuery(sql, null).use { cursor ->
@@ -204,6 +226,8 @@ class SqliteVecStore(
                             chunkIndex = cursor.getInt(1),
                             text = cursor.getString(2),
                             distance = distance,
+                            documentId = cursor.getLong(4),
+                            kind = cursor.getString(5),
                         ),
                     )
                 }
@@ -212,13 +236,270 @@ class SqliteVecStore(
         return results
     }
 
+    // ------------------------------------------------------------------
+    // 文档元数据（CRUD）
+    // ------------------------------------------------------------------
+    fun documents(page: Int, pageSize: Int, query: String): PagedDocuments {
+        val safeSize = pageSize.coerceIn(1, 100)
+        val where: String
+        val args: MutableList<String> = ArrayList()
+        if (query.isNotBlank()) {
+            where = " WHERE display_name LIKE ?"
+            args.add("%${query.trim()}%")
+        } else {
+            where = ""
+        }
+        val total = db.rawQuery("SELECT COUNT(*) FROM documents$where", args.toTypedArray()).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) else 0
+        }
+        val pageCount = if (total <= 0) 1 else (total + safeSize - 1) / safeSize
+        val safePage = page.coerceIn(1, pageCount)
+        val offset = (safePage - 1) * safeSize
+        val rows = ArrayList<DocumentRecord>()
+        val queryArgs = args.toMutableList()
+        queryArgs.add(safeSize.toString())
+        queryArgs.add(offset.toString())
+        db.rawQuery(
+            "SELECT id, source, display_name, kind, mime, file_path, content_hash, size_bytes, chunk_count, created_at " +
+                "FROM documents$where ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+            queryArgs.toTypedArray(),
+        ).use { cursor ->
+            while (cursor.moveToNext()) rows.add(readDocument(cursor))
+        }
+        return PagedDocuments(rows, total, safePage, safeSize)
+    }
+
+    fun allDocuments(): List<DocumentRecord> {
+        val rows = ArrayList<DocumentRecord>()
+        db.rawQuery(
+            "SELECT id, source, display_name, kind, mime, file_path, content_hash, size_bytes, chunk_count, created_at " +
+                "FROM documents ORDER BY created_at DESC, id DESC",
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) rows.add(readDocument(cursor))
+        }
+        return rows
+    }
+
+    fun documentById(id: Long): DocumentRecord? = db.rawQuery(
+        "SELECT id, source, display_name, kind, mime, file_path, content_hash, size_bytes, chunk_count, created_at " +
+            "FROM documents WHERE id = ?",
+        arrayOf(id.toString()),
+    ).use { cursor -> if (cursor.moveToFirst()) readDocument(cursor) else null }
+
+    fun documentBySource(source: String): DocumentRecord? = db.rawQuery(
+        "SELECT id, source, display_name, kind, mime, file_path, content_hash, size_bytes, chunk_count, created_at " +
+            "FROM documents WHERE source = ?",
+        arrayOf(source),
+    ).use { cursor -> if (cursor.moveToFirst()) readDocument(cursor) else null }
+
+    fun documentsByName(displayName: String): List<DocumentRecord> {
+        val rows = ArrayList<DocumentRecord>()
+        db.rawQuery(
+            "SELECT id, source, display_name, kind, mime, file_path, content_hash, size_bytes, chunk_count, created_at " +
+                "FROM documents WHERE display_name = ? ORDER BY created_at DESC",
+            arrayOf(displayName),
+        ).use { cursor ->
+            while (cursor.moveToNext()) rows.add(readDocument(cursor))
+        }
+        return rows
+    }
+
+    fun insertDocument(document: DocumentRecord): Long {
+        val statement = db.compileStatement(
+            "INSERT INTO documents(source, display_name, kind, mime, file_path, content_hash, size_bytes, chunk_count, created_at) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        return try {
+            statement.bindString(1, document.source)
+            statement.bindString(2, document.displayName)
+            statement.bindString(3, document.kind.name)
+            statement.bindString(4, document.mime)
+            if (document.filePath != null) statement.bindString(5, document.filePath) else statement.bindNull(5)
+            statement.bindString(6, document.contentHash)
+            statement.bindLong(7, document.sizeBytes)
+            statement.bindLong(8, document.chunkCount.toLong())
+            statement.bindLong(9, document.createdAt)
+            statement.executeInsert()
+        } finally {
+            runCatching { statement.close() }
+        }
+    }
+
+    fun updateDocumentContent(
+        id: Long,
+        contentHash: String,
+        sizeBytes: Long,
+        filePath: String?,
+        chunkCount: Int,
+        kind: DocumentKind,
+        mime: String,
+    ) {
+        val statement = db.compileStatement(
+            "UPDATE documents SET content_hash = ?, size_bytes = ?, file_path = ?, chunk_count = ?, kind = ?, mime = ? WHERE id = ?",
+        )
+        try {
+            statement.bindString(1, contentHash)
+            statement.bindLong(2, sizeBytes)
+            if (filePath != null) statement.bindString(3, filePath) else statement.bindNull(3)
+            statement.bindLong(4, chunkCount.toLong())
+            statement.bindString(5, kind.name)
+            statement.bindString(6, mime)
+            statement.bindLong(7, id)
+            statement.execute()
+        } finally {
+            runCatching { statement.close() }
+        }
+    }
+
+    fun renameDocument(id: Long, displayName: String) {
+        db.execSQL(
+            "UPDATE documents SET display_name = ? WHERE id = ?",
+            arrayOf<Any?>(displayName, id),
+        )
+    }
+
+    fun deleteDocumentRecord(id: Long): DocumentRecord? {
+        val document = documentById(id) ?: return null
+        db.beginTransaction()
+        try {
+            db.execSQL(
+                "DELETE FROM chunk_vectors WHERE rowid IN (SELECT id FROM chunks WHERE source = ?)",
+                arrayOf<Any?>(document.source),
+            )
+            db.execSQL("DELETE FROM chunks WHERE source = ?", arrayOf<Any?>(document.source))
+            db.execSQL("DELETE FROM documents WHERE id = ?", arrayOf<Any?>(id))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return document
+    }
+
+    fun chunksOf(documentId: Long, page: Int, pageSize: Int): List<ChunkRecord> {
+        val safeSize = pageSize.coerceIn(1, 100)
+        val offset = ((page - 1).coerceAtLeast(0)) * safeSize
+        val rows = ArrayList<ChunkRecord>()
+        db.rawQuery(
+            "SELECT chunk_index, text FROM chunks WHERE source = (SELECT source FROM documents WHERE id = ?) " +
+                "ORDER BY chunk_index LIMIT ? OFFSET ?",
+            arrayOf(documentId.toString(), safeSize.toString(), offset.toString()),
+        ).use { cursor ->
+            while (cursor.moveToNext()) rows.add(ChunkRecord(cursor.getInt(0), cursor.getString(1)))
+        }
+        return rows
+    }
+
+    fun chunkCountOf(documentId: Long): Int = db.rawQuery(
+        "SELECT COUNT(*) FROM chunks WHERE source = (SELECT source FROM documents WHERE id = ?)",
+        arrayOf(documentId.toString()),
+    ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+
+    // ------------------------------------------------------------------
+    // 对话历史
+    // ------------------------------------------------------------------
+    fun conversations(): List<ConversationSummary> {
+        val rows = ArrayList<ConversationSummary>()
+        db.rawQuery(
+            "SELECT id, title, messages_json, updated_at FROM conversations ORDER BY updated_at DESC",
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val messages = ChatJson.decode(cursor.getString(2))
+                rows.add(
+                    ConversationSummary(
+                        id = cursor.getLong(0),
+                        title = cursor.getString(1),
+                        messageCount = messages.size,
+                        updatedAt = cursor.getLong(3),
+                    ),
+                )
+            }
+        }
+        return rows
+    }
+
+    fun createConversation(title: String): Long {
+        val now = System.currentTimeMillis()
+        val statement = db.compileStatement(
+            "INSERT INTO conversations(title, messages_json, created_at, updated_at) VALUES (?, '[]', ?, ?)",
+        )
+        return try {
+            statement.bindString(1, title.ifBlank { "新对话" })
+            statement.bindLong(2, now)
+            statement.bindLong(3, now)
+            statement.executeInsert()
+        } finally {
+            runCatching { statement.close() }
+        }
+    }
+
+    fun conversationMessages(id: Long): List<ChatMessage> = db.rawQuery(
+        "SELECT messages_json FROM conversations WHERE id = ?",
+        arrayOf(id.toString()),
+    ).use { cursor -> if (cursor.moveToFirst()) ChatJson.decode(cursor.getString(0)) else emptyList() }
+
+    fun appendMessage(conversationId: Long, message: ChatMessage) {
+        db.beginTransaction()
+        try {
+            val existing = conversationMessages(conversationId).toMutableList()
+            existing.add(message)
+            val title = if (existing.size == 1) ChatJson.previewTitle(existing) else conversationTitle(conversationId)
+            val now = System.currentTimeMillis()
+            val statement = db.compileStatement(
+                "UPDATE conversations SET messages_json = ?, title = ?, updated_at = ? WHERE id = ?",
+            )
+            try {
+                statement.bindString(1, ChatJson.encode(existing))
+                statement.bindString(2, title)
+                statement.bindLong(3, now)
+                statement.bindLong(4, conversationId)
+                statement.execute()
+            } finally {
+                runCatching { statement.close() }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun renameConversation(id: Long, title: String) {
+        db.execSQL(
+            "UPDATE conversations SET title = ? WHERE id = ?",
+            arrayOf<Any?>(title, id),
+        )
+    }
+
+    fun deleteConversation(id: Long) {
+        db.execSQL("DELETE FROM conversations WHERE id = ?", arrayOf<Any?>(id))
+    }
+
+    private fun conversationTitle(id: Long): String = db.rawQuery(
+        "SELECT title FROM conversations WHERE id = ?",
+        arrayOf(id.toString()),
+    ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else "新对话" }
+
     override fun close() {
         runCatching { db.close() }
     }
 
     // ------------------------------------------------------------------
-    // 向量工具
+    // 工具
     // ------------------------------------------------------------------
+    private fun readDocument(cursor: android.database.Cursor): DocumentRecord = DocumentRecord(
+        id = cursor.getLong(0),
+        source = cursor.getString(1),
+        displayName = cursor.getString(2),
+        kind = DocumentKind.fromRaw(cursor.getString(3)),
+        mime = cursor.getString(4),
+        filePath = if (cursor.isNull(5)) null else cursor.getString(5),
+        contentHash = cursor.getString(6),
+        sizeBytes = cursor.getLong(7),
+        chunkCount = cursor.getInt(8),
+        createdAt = cursor.getLong(9),
+    )
+
     private fun normalize(vector: FloatArray): FloatArray {
         require(vector.size == dimensions) {
             "向量维度不匹配：期望 $dimensions，实际 ${vector.size}"
@@ -235,14 +516,12 @@ class SqliteVecStore(
         return normalized
     }
 
-    /** float32 小端 blob，对应 Python 的 `sqlite_vec.serialize_float32`。 */
     private fun toBlob(vector: FloatArray): ByteArray {
         val buffer = ByteBuffer.allocate(vector.size * Float.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
         for (value in vector) buffer.putFloat(value)
         return buffer.array()
     }
 
-    /** 直接把向量写成 SQL blob 字面量，避免 rawQuery 只能绑定字符串的问题。 */
     private fun blobLiteral(vector: FloatArray): String {
         val blob = toBlob(vector)
         val hex = CharArray(blob.size * 2)

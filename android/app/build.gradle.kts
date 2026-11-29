@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.csharphuang2024.bgeargaandroid"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         // 只带 arm64：onnxruntime + 量化模型 + sqlite-vec，控制 APK 体积
         ndk {
@@ -85,6 +85,10 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     // 支持加载 sqlite-vec 扩展的 SQLite
     implementation("com.github.requery:sqlite-android:3.45.0")
+    // PDF 文本抽取
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // 本地 MCP 服务（HTTP JSON-RPC）
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
 
     testImplementation("junit:junit:4.13.2")
 }
