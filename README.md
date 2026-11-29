@@ -32,6 +32,32 @@
 - requery/sqlite-android 3.45.0：支持 `load_extension()` 的 SQLite（系统 SQLite 不允许加载扩展）
 - Android 自带 `SQLiteDatabase` 不可用自定义扩展，因此向量表使用 `vec0(embedding float[512])`
 
+## 下载安装
+
+- 最新调试包：[bgeaRgaAndroid v1.0.0](https://github.com/csharphuang2024/bgeaRgaAndroid/releases/latest)
+  （arm64-v8a，debug 签名；也可在 Actions 的 `bgeargaandroid-debug-apk` artifact 下载）
+- 安装后首次打开会释放内置的 24 MB 量化模型，随后即可导入文档并提问。
+
+## 诊断自检
+
+没有界面或想确认整条链路时，可用 adb 触发内置自检（导入示例 → 中文检索 → 相似度对照），
+结果同时写入应用私有目录 `files/selftest.txt`，并显示在应用「知识文档」页底部：
+
+```bash
+adb shell am start -n io.github.csharphuang2024.bgeargaandroid/.ui.MainActivity --ez selftest true
+```
+
+本机实测输出：
+
+```text
+sqlite-vec = v0.1.6
+model = BAAI/bge-small-zh-v1.5 / 512 维 / ready=true
+ingest = 示例：公司制度.md，1 个文本块
+search = 年假怎么申请？，1 条结果
+  [1] 示例：公司制度.md #0 距离=0.8554 文本=# 示例公司制度  ## 年假 员工入职满一年后，每年享有五
+similarity = 年假问题·年假段落=0.6134  vs  年假问题·报销段落=0.4480
+```
+
 ## 构建
 
 CI：推送到 `main` 或手动触发 `.github/workflows/build.yml`，产物在 Actions 的
