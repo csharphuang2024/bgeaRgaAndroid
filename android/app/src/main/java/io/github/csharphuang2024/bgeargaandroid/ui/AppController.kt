@@ -218,6 +218,16 @@ class AppController(context: Context) {
                     report.appendLine("  [${index + 1}] ${result.source} #${result.chunkIndex} 距离=${formatDistance(result.distance)} 文本=$preview")
                 }
                 report.appendLine("documents = ${store?.listDocuments()}")
+
+                val model = embedder
+                if (model != null) {
+                    val question = model.embedQuery("年假怎么申请？")
+                    val leaveText = "员工入职满一年后，每年享有五天带薪年假。请至少提前三个工作日向直属主管提交申请，审批通过后方可休假。"
+                    val expenseText = "员工应在费用发生后三十天内提交报销申请，并上传有效发票。单笔超过一千元的费用需要部门负责人审批。"
+                    val leave = model.embedDocuments(listOf(leaveText)).first()
+                    val expense = model.embedDocuments(listOf(expenseText)).first()
+                    report.appendLine("similarity = 年假问题·年假段落=${dot(question, leave)}  vs  年假问题·报销段落=${dot(question, expense)}")
+                }
             }
         } catch (t: Throwable) {
             report.appendLine("ERROR: ${t.javaClass.simpleName}: ${t.message}")
@@ -227,6 +237,12 @@ class AppController(context: Context) {
         Log.i("BgeRgaSelfTest", text)
         selfTestReport = text
         text
+    }
+
+    private fun dot(a: FloatArray, b: FloatArray): String {
+        var sum = 0.0
+        for (i in a.indices) sum += a[i].toDouble() * b[i]
+        return String.format(java.util.Locale.US, "%.4f", sum)
     }
 
     /** 保存 Ollama 配置（同时刷新可观察状态）。 */
