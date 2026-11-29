@@ -132,8 +132,15 @@ class AppController(context: Context) {
                 newEmbedder.ensureLoaded { message -> initState = InitState.Loading(message) }
 
                 refreshModels()
-                answerMode = runCatching { AnswerMode.valueOf(settings.answerMode) }
-                    .getOrDefault(AnswerMode.RETRIEVAL)
+                val savedMode = settings.answerMode
+                answerMode = if (savedMode != null) {
+                    runCatching { AnswerMode.valueOf(savedMode) }.getOrDefault(AnswerMode.RETRIEVAL)
+                } else if (selectedModelId != null) {
+                    // 已有本地模型且用户没选过：默认为本地生成，开箱即用
+                    AnswerMode.LOCAL
+                } else {
+                    AnswerMode.RETRIEVAL
+                }
                 if (answerMode == AnswerMode.OLLAMA && !ollamaConfigured) answerMode = AnswerMode.RETRIEVAL
 
                 documents = newStore.listDocuments()
@@ -182,6 +189,7 @@ class AppController(context: Context) {
             refreshModels()
             modelStatus = "默认模型已就绪：${ModelRepository.BUILTIN_DISPLAY_NAME}"
             modelProgress = 0f
+            chooseAnswerMode(AnswerMode.LOCAL)
         } catch (t: Throwable) {
             modelStatus = "下载失败：${t.message ?: t.javaClass.simpleName}"
             errorMessage = modelStatus
@@ -233,6 +241,7 @@ class AppController(context: Context) {
             }
             refreshModels()
             modelStatus = "已导入并选中新模型"
+            chooseAnswerMode(AnswerMode.LOCAL)
         } catch (t: Throwable) {
             modelStatus = "导入失败：${t.message ?: t.javaClass.simpleName}"
             errorMessage = modelStatus

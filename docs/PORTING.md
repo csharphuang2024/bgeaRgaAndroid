@@ -102,12 +102,40 @@ CREATE VIRTUAL TABLE chunk_vectors USING vec0(embedding float[512]);
 | 阈值 | CLI 支持 `--max-distance` | 默认不设阈值（与网页一致） |
 | ABI | - | 仅 arm64-v8a |
 
-## 6. 验证清单
+## 7. 本地生成（llama.cpp）
+
+为了让「生成式回答」不依赖电脑上的 Ollama，Android 版把 [llama.cpp](https://github.com/ggml-org/llama.cpp)
+静态链接进 APK：
+
+- CI 下载 llama.cpp `v1.1.0`，用 NDK 27 交叉编译出 arm64 静态库；
+- `app/src/main/cpp/llama_jni.cpp` 只暴露最小接口：加载模型 / 生成（流式回调）/ 取消 / 释放；
+- 生成的进程内 CPU 推理，n_gpu_layers=0，n_ctx=2048，线程数取 CPU 核数（2–4）；
+- 提示词用 Qwen ChatML（`<|im_start|>` … `<|im_end|>`），资料来自 sqlite-vec 的 Top-3 检索结果，
+  与 Python 版「仅根据参考资料回答、资料不足就说不知道」的要求一致；
+- 输出按 token 流式回调到 Compose（「生成中…」气泡），可随时停止。
+
+模型管理（`llm/`）：
+
+| 类 | 职责 |
+| --- | --- |
+| `ModelRepository` | 扫描 `files/llm_models/*.gguf`，记录显示名与当前选中模型 |
+| `ModelDownloader` | 默认模型下载：断点续传（`.part` + Range）、SHA-256 校验、完成后改名 |
+| `LocalGenerator` | 加载 llama.cpp 会话、生成、取消、释放 |
+| `LocalPrompt` | 构造 Qwen ChatML 提示词，限制资料长度 |
+| `LlamaBridge` | JNI 声明（`libllamabge.so`） |
+
+默认模型：`Qwen2.5-0.5B-Instruct Q4_K_M`（Apache-2.0，约 469 MB），作为 `models-v1` release 资产托管，
+App 内点击「下载默认模型」即可拉取并校验；也支持通过 SAF 导入任意 `.gguf` 并切换。
+
+注意：只打包 arm64-v8a；生成是单机 CPU 推理，速度取决于手机，长回答需要数秒到数十秒。
+
+## 8. 验证清单
 
 - [x] CI：`gradle testDebugUnitTest`（分词器 token id、切块行为）
 - [x] CI：`gradle assembleDebug` 产出 APK
-- [x] 设备：`adb shell am start -n io.github.csharphuang2024.bgeargaandroid/.ui.MainActivity --ez selftest true`
-  会导入示例、检索「年假怎么申请？」并把 sqlite-vec 版本 / 命中 / 距离写入 `files/selftest.txt`（应用内也会显示「诊断自检结果」）
+- [x] 设备：`--ez selftest true` → sqlite-vec v0.1.6、512 维、相似度 0.6134 vs 0.4480（写入 `files/selftest.txt`）
+- [x] 设备：`--ez gentest true` → llama.cpp 1.1.0-dev 加载 468 MB 模型，检索命中后生成回答（`files/gentest.txt`）
+- [x] 设备：`--ez dlmodel true` → App 内下载 491400032 字节模型，SHA-256 校验通过并注册（`files/dltest.txt`）
 
 设备实测建议：导入示例后提问「年假怎么申请？」，Top-1 应为 `示例：公司制度.md` 的第 0 块
 （内容含「年假」段落），距离通常明显小于其他块；再问「报销要多久内提交？」验证排序稳定性。

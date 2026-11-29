@@ -19,11 +19,15 @@ class AppSettings(context: Context) {
             prefs.edit().putString(KEY_OLLAMA_MODEL, value.trim()).apply()
         }
 
-    /** 回答方式：RETRIEVAL / LOCAL / OLLAMA，持久化。 */
-    var answerMode: String
-        get() = prefs.getString(KEY_ANSWER_MODE, "RETRIEVAL").orEmpty()
+    /** 回答方式：RETRIEVAL / LOCAL / OLLAMA；null 表示用户还没手动选过。 */
+    var answerMode: String?
+        get() = prefs.getString(KEY_ANSWER_MODE, null)
         set(value) {
-            prefs.edit().putString(KEY_ANSWER_MODE, value).apply()
+            if (value == null) {
+                prefs.edit().remove(KEY_ANSWER_MODE).apply()
+            } else {
+                prefs.edit().putString(KEY_ANSWER_MODE, value).apply()
+            }
         }
 
     companion object {
