@@ -69,19 +69,19 @@ fun AskScreen(controller: AppController, scope: CoroutineScope) {
             Spacer(Modifier.width(8.dp))
             FilterChip(
                 selected = controller.answerMode == AnswerMode.RETRIEVAL,
-                onClick = { controller.setAnswerMode(AnswerMode.RETRIEVAL) },
+                onClick = { controller.chooseAnswerMode(AnswerMode.RETRIEVAL) },
                 label = { Text("仅检索") },
             )
             Spacer(Modifier.width(6.dp))
             FilterChip(
                 selected = controller.answerMode == AnswerMode.LOCAL,
-                onClick = { controller.setAnswerMode(AnswerMode.LOCAL) },
+                onClick = { controller.chooseAnswerMode(AnswerMode.LOCAL) },
                 label = { Text("本地模型") },
             )
             Spacer(Modifier.width(6.dp))
             FilterChip(
                 selected = controller.answerMode == AnswerMode.OLLAMA,
-                onClick = { controller.setAnswerMode(AnswerMode.OLLAMA) },
+                onClick = { controller.chooseAnswerMode(AnswerMode.OLLAMA) },
                 enabled = controller.ollamaConfigured,
                 label = { Text("Ollama") },
             )

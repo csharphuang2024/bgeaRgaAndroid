@@ -144,7 +144,7 @@ class AppController(context: Context) {
         }
     }
 
-    fun setAnswerMode(mode: AnswerMode) {
+    fun chooseAnswerMode(mode: AnswerMode) {
         answerMode = mode
         settings.answerMode = mode.name
     }
@@ -500,7 +500,7 @@ class AppController(context: Context) {
         ollamaUrl = settings.ollamaUrl
         ollamaModel = settings.ollamaModel
         if (ollamaModel.isBlank() && answerMode == AnswerMode.OLLAMA) {
-            setAnswerMode(AnswerMode.RETRIEVAL)
+            chooseAnswerMode(AnswerMode.RETRIEVAL)
         }
     }
 
