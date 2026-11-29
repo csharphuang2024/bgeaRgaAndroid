@@ -35,15 +35,22 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        /** adb shell am start -n .../.ui.MainActivity --ez selftest true 触发诊断自检 */
+        const val EXTRA_SELF_TEST = "selftest"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val selfTest = intent?.getBooleanExtra(EXTRA_SELF_TEST, false) == true
         setContent {
             BgeRgaTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    AppRoot()
+                    AppRoot(selfTest = selfTest)
                 }
             }
         }
@@ -52,11 +59,14 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppRoot() {
+private fun AppRoot(selfTest: Boolean = false) {
     val context = LocalContext.current
     val controller = remember { AppController(context) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { controller.initialize() }
+    LaunchedEffect(Unit) {
+        controller.initialize()
+        if (selfTest) controller.runSelfTest()
+    }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showSettings by rememberSaveable { mutableStateOf(false) }

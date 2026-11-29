@@ -104,6 +104,14 @@ fun LibraryScreen(controller: AppController, scope: CoroutineScope) {
             }
         }
 
+        controller.selfTestReport?.let { report ->
+            item {
+                ScreenCard(title = "诊断自检结果") {
+                    Text(report, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(

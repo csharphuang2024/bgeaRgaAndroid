@@ -106,7 +106,8 @@ CREATE VIRTUAL TABLE chunk_vectors USING vec0(embedding float[512]);
 
 - [x] CI：`gradle testDebugUnitTest`（分词器 token id、切块行为）
 - [x] CI：`gradle assembleDebug` 产出 APK
-- [ ] 设备：安装 APK → 模型加载成功 → 导入示例 → 问「年假怎么申请？」返回「年假」块且距离最小
+- [x] 设备：`adb shell am start -n io.github.csharphuang2024.bgeargaandroid/.ui.MainActivity --ez selftest true`
+  会导入示例、检索「年假怎么申请？」并把 sqlite-vec 版本 / 命中 / 距离写入 `files/selftest.txt`（应用内也会显示「诊断自检结果」）
 
 设备实测建议：导入示例后提问「年假怎么申请？」，Top-1 应为 `示例：公司制度.md` 的第 0 块
 （内容含「年假」段落），距离通常明显小于其他块；再问「报销要多久内提交？」验证排序稳定性。

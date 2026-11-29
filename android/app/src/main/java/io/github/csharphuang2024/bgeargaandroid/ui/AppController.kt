@@ -3,6 +3,7 @@ package io.github.csharphuang2024.bgeargaandroid.ui
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,8 +17,10 @@ import io.github.csharphuang2024.bgeargaandroid.data.KnowledgeBase
 import io.github.csharphuang2024.bgeargaandroid.data.MODEL_NAME
 import io.github.csharphuang2024.bgeargaandroid.data.OllamaClient
 import io.github.csharphuang2024.bgeargaandroid.data.SqliteVecStore
+import io.github.csharphuang2024.bgeargaandroid.data.formatDistance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 sealed interface InitState {
     data class Loading(val message: String) : InitState
@@ -53,6 +56,8 @@ class AppController(context: Context) {
     var status by mutableStateOf("")
         private set
     var errorMessage by mutableStateOf<String?>(null)
+    var selfTestReport by mutableStateOf<String?>(null)
+        private set
     var useOllama by mutableStateOf(false)
     var ollamaUrl by mutableStateOf(settings.ollamaUrl)
         private set
@@ -187,6 +192,41 @@ class AppController(context: Context) {
         } finally {
             busy = false
         }
+    }
+
+    /**
+     * 诊断自检：导入示例文档 → 用中文问题检索 → 输出 sqlite-vec 版本、命中与距离。
+     * 结果写入 files/selftest.txt 并输出 logcat，便于在没有界面的环境里验证整条链路。
+     */
+    suspend fun runSelfTest(): String = withContext(Dispatchers.IO) {
+        val kb = knowledgeBase
+        val report = StringBuilder()
+        try {
+            report.appendLine("sqlite-vec = ${store?.vecVersion ?: "未加载"}")
+            report.appendLine("model = ${embedder?.identity} / ${embedder?.dimensions} 维 / ready=${embedder?.isReady}")
+            if (kb == null) {
+                report.appendLine("knowledgeBase = null")
+            } else {
+                val sample = app.assets.open("samples/公司制度.md")
+                    .bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val chunks = kb.ingest("示例：公司制度.md", sample)
+                report.appendLine("ingest = 示例：公司制度.md，$chunks 个文本块")
+                val results = kb.search("年假怎么申请？", DEFAULT_TOP_K, null)
+                report.appendLine("search = 年假怎么申请？，${results.size} 条结果")
+                results.forEachIndexed { index, result ->
+                    val preview = result.text.take(30).replace("\n", " ")
+                    report.appendLine("  [${index + 1}] ${result.source} #${result.chunkIndex} 距离=${formatDistance(result.distance)} 文本=$preview")
+                }
+                report.appendLine("documents = ${store?.listDocuments()}")
+            }
+        } catch (t: Throwable) {
+            report.appendLine("ERROR: ${t.javaClass.simpleName}: ${t.message}")
+        }
+        val text = report.toString()
+        runCatching { File(app.filesDir, "selftest.txt").writeText(text) }
+        Log.i("BgeRgaSelfTest", text)
+        selfTestReport = text
+        text
     }
 
     /** 保存 Ollama 配置（同时刷新可观察状态）。 */
