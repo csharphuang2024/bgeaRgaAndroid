@@ -598,6 +598,7 @@ class AppController(context: Context) {
                 }
             }
             val started = System.currentTimeMillis()
+            var updates = 0
             val answer = withContext(Dispatchers.Default) {
                 val session = ensureGenerator(model)
                 session.generate(
@@ -606,10 +607,11 @@ class AppController(context: Context) {
                     temperature = 0.3f,
                     topP = 0.9f,
                     topK = 40,
-                )
+                ) { updates++ }
             }
             val seconds = (System.currentTimeMillis() - started) / 1000.0
             report.appendLine("seconds = ${String.format(java.util.Locale.US, "%.2f", seconds)}")
+            report.appendLine("streamUpdates = $updates")
             report.appendLine("answer = $answer")
         } catch (t: Throwable) {
             report.appendLine("ERROR: ${t.javaClass.simpleName}: ${t.message}")
