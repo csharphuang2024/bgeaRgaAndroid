@@ -19,9 +19,17 @@ class AppSettings(context: Context) {
             prefs.edit().putString(KEY_OLLAMA_MODEL, value.trim()).apply()
         }
 
+    /** 回答方式：RETRIEVAL / LOCAL / OLLAMA，持久化。 */
+    var answerMode: String
+        get() = prefs.getString(KEY_ANSWER_MODE, "RETRIEVAL").orEmpty()
+        set(value) {
+            prefs.edit().putString(KEY_ANSWER_MODE, value).apply()
+        }
+
     companion object {
         private const val KEY_OLLAMA_URL = "ollama_url"
         private const val KEY_OLLAMA_MODEL = "ollama_model"
+        private const val KEY_ANSWER_MODE = "answer_mode"
         const val DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
     }
 }

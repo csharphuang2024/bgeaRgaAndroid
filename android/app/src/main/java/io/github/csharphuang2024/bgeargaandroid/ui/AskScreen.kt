@@ -1,5 +1,7 @@
 package io.github.csharphuang2024.bgeargaandroid.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,17 +10,24 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +49,9 @@ import kotlinx.coroutines.launch
 fun AskScreen(controller: AppController, scope: CoroutineScope) {
     var question by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch { controller.importModel(uri) }
+    }
     LaunchedEffect(controller.messages.size) {
         if (controller.messages.isNotEmpty()) {
             listState.animateScrollToItem(controller.messages.lastIndex)
@@ -56,25 +68,67 @@ fun AskScreen(controller: AppController, scope: CoroutineScope) {
             Text("回答方式", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.width(8.dp))
             FilterChip(
-                selected = !controller.useOllama,
-                onClick = { controller.useOllama = false },
-                label = { Text("仅检索资料") },
+                selected = controller.answerMode == AnswerMode.RETRIEVAL,
+                onClick = { controller.setAnswerMode(AnswerMode.RETRIEVAL) },
+                label = { Text("仅检索") },
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             FilterChip(
-                selected = controller.useOllama,
-                onClick = { controller.useOllama = true },
+                selected = controller.answerMode == AnswerMode.LOCAL,
+                onClick = { controller.setAnswerMode(AnswerMode.LOCAL) },
+                label = { Text("本地模型") },
+            )
+            Spacer(Modifier.width(6.dp))
+            FilterChip(
+                selected = controller.answerMode == AnswerMode.OLLAMA,
+                onClick = { controller.setAnswerMode(AnswerMode.OLLAMA) },
                 enabled = controller.ollamaConfigured,
-                label = { Text("Ollama 生成") },
+                label = { Text("Ollama") },
             )
         }
-        if (!controller.ollamaConfigured) {
-            Text(
-                "未配置 Ollama 模型：默认只返回最相近的原文。可在「设置」里填写服务地址与模型名。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
+
+        if (controller.selectedModel == null || !controller.llamaAvailable) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("本地生成模型未就绪", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (!controller.llamaAvailable) {
+                            "当前 APK 的 llama.cpp 原生库不可用（仅支持 arm64-v8a）。"
+                        } else {
+                            "下载默认模型 Qwen2.5-0.5B-Instruct（约 469 MB，支持断点续传），或导入手机里的 .gguf 模型；不需要电脑和 Ollama。"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (controller.llamaAvailable) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { scope.launch { controller.downloadBuiltinModel() } },
+                                enabled = !controller.modelDownloading,
+                            ) { Text(if (controller.modelDownloading) "下载中…" else "下载默认模型") }
+                            OutlinedButton(
+                                onClick = { modelPicker.launch(arrayOf("*/*")) },
+                                enabled = !controller.modelDownloading && !controller.modelImporting,
+                            ) { Text("导入 .gguf") }
+                        }
+                        if (controller.modelDownloading) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(
+                                "${(controller.modelProgress * 100).toInt()}% · ${controller.modelStatus}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         LazyColumn(
@@ -85,10 +139,10 @@ fun AskScreen(controller: AppController, scope: CoroutineScope) {
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (controller.messages.isEmpty()) {
+            if (controller.messages.isEmpty() && !controller.generating) {
                 item {
                     Text(
-                        "输入问题，用 BGE 中文向量在本机检索最相近的原文片段。\n" +
+                        "输入问题，用 BGE 中文向量在本机检索；选择「本地模型」后由手机上的小模型生成回答。\n" +
                             "例如：年假怎么申请？ / 差旅报销有什么时限？",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -98,6 +152,15 @@ fun AskScreen(controller: AppController, scope: CoroutineScope) {
             items(controller.messages.size) { index ->
                 MessageItem(controller.messages[index])
             }
+        }
+
+        if (controller.generating) {
+            StreamingBubble(
+                question = controller.generatingQuestion.orEmpty(),
+                answer = controller.streamingAnswer.orEmpty(),
+                modelName = controller.selectedModel?.displayName.orEmpty(),
+                onStop = { controller.stopGeneration() },
+            )
         }
 
         if (controller.status.isNotEmpty()) {
@@ -125,12 +188,57 @@ fun AskScreen(controller: AppController, scope: CoroutineScope) {
             Spacer(Modifier.width(8.dp))
             Button(
                 onClick = {
-                    val asked = question
-                    question = ""
-                    scope.launch { controller.ask(asked) }
+                    if (controller.generating) {
+                        controller.stopGeneration()
+                    } else {
+                        val asked = question
+                        question = ""
+                        scope.launch { controller.ask(asked) }
+                    }
                 },
-                enabled = controller.ready && !controller.busy && question.isNotBlank(),
-            ) { Text("提问") }
+                enabled = controller.ready && (controller.generating || (!controller.busy && question.isNotBlank())),
+            ) { Text(if (controller.generating) "停止" else "提问") }
+        }
+    }
+}
+
+@Composable
+private fun StreamingBubble(
+    question: String,
+    answer: String,
+    modelName: String,
+    onStop: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "本地生成中 · $modelName",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onStop) { Text("停止") }
+            }
+            Text(
+                question,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = if (answer.isEmpty()) "正在加载模型并生成…" else answer,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier
+                    .heightIn(max = 180.dp)
+                    .verticalScroll(rememberScrollState()),
+            )
         }
     }
 }

@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.csharphuang2024.bgeargaandroid"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         // 只带 arm64：onnxruntime + 量化模型 + sqlite-vec，控制 APK 体积
         ndk {
