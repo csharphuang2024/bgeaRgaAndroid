@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>本地知识库</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header><div class="header-inner"><div class="logo">知</div><div><h1>本地知识库</h1><p>让你的文档，回答你的问题</p></div><span class="badge">BGE + sqlite-vec</span></div></header>
+  <main>
+    <aside>
+      <section class="card">
+        <div class="section-title"><span class="icon">＋</span><div><h2>导入知识</h2><p>支持 UTF-8 的 TXT / Markdown</p></div></div>
+        <label class="upload" for="files"><strong>选择文件</strong><span>可多选，单次请求不超过 2 MiB</span></label>
+        <input id="files" type="file" accept=".txt,.md" multiple hidden>
+        <p class="hint">网页导入的同名文件会替换原内容，与命令行导入的文件分别保存。</p>
+        <div id="upload-status" class="status" role="status"></div>
+      </section>
+      <section class="card library">
+        <div class="section-title"><span class="icon">▤</span><div><h2>知识文档</h2><p id="document-count">正在加载…</p></div><button id="refresh" class="text-button" type="button">刷新</button></div>
+        <div id="documents" class="document-list"></div>
+      </section>
+      <p class="database" id="database"></p>
+    </aside>
+    <section class="card chat">
+      <div class="chat-heading"><div><h2>知识问答</h2><p>基于知识库检索，并展示回答依据</p></div><span class="local-label">● 本地运行</span></div>
+      <div class="model-row"><label for="model">回答方式</label><select id="model"><option value="">仅检索资料</option></select><button id="reload-models" class="text-button" type="button">刷新模型</button></div>
+      <p id="model-status" class="hint" role="status"></p>
+      <div id="conversation" class="conversation" aria-live="polite"><div class="welcome"><div class="welcome-icon">✦</div><h3>今天想了解什么？</h3><p>先导入知识文档，再输入问题。<br>回答会附上检索到的原文，方便核对。</p><button id="example" type="button" class="suggestion">年假怎么申请？ →</button></div></div>
+      <form id="ask-form" class="composer"><label class="sr-only" for="question">输入问题</label><textarea id="question" rows="2" maxlength="4000" placeholder="输入你的问题，例如：年假怎么申请？" required></textarea><div class="composer-bottom"><span>答案由检索资料生成，请核对来源</span><button id="ask-button" class="primary" type="submit">发送问题 <span>→</span></button></div></form>
+      <div id="ask-status" class="status" role="status"></div>
+    </section>
+  </main>
+  <footer>数据保存在本机 SQLite · 生成模型可能产生错误，请核实重要信息</footer>
+</body>
+</html>
