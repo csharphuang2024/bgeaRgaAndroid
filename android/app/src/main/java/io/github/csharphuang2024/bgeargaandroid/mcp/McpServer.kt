@@ -83,9 +83,20 @@ class McpHttpServer(
     }
 
     private fun readBody(session: IHTTPSession): String? = runCatching {
-        val files = HashMap<String, String>()
-        session.parseBody(files)
-        files["postData"]
+        val length = session.headers["content-length"]?.toIntOrNull() ?: 0
+        if (length <= 0 || length > MAX_BODY_BYTES) {
+            null
+        } else {
+            val bytes = ByteArray(length)
+            var read = 0
+            val input = session.inputStream
+            while (read < length) {
+                val count = input.read(bytes, read, length - read)
+                if (count <= 0) break
+                read += count
+            }
+            String(bytes, 0, read, Charsets.UTF_8)
+        }
     }.getOrNull()
 
     private fun handle(body: String): Pair<String?, Boolean> {
@@ -427,6 +438,7 @@ class McpHttpServer(
 
     companion object {
         private const val TAG = "McpServer"
+        private const val MAX_BODY_BYTES = 40 * 1024 * 1024
     }
 }
 
