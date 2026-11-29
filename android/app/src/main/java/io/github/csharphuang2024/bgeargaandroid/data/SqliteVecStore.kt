@@ -17,9 +17,9 @@ import kotlin.math.sqrt
  */
 class SqliteVecStore(
     private val databasePath: String,
-    modelIdentity: String,
+    private val modelIdentity: String,
     private val dimensions: Int,
-    nativeLibraryDir: String,
+    private val nativeLibraryDir: String,
 ) : VectorStore {
 
     var vecVersion: String = "unknown"
