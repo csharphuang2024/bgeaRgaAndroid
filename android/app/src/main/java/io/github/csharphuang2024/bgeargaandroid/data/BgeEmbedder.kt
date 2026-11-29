@@ -98,8 +98,7 @@ class BgeEmbedder(private val context: Context) : Embedder {
                         if (outShape.size != 3 || outShape[2] != dimensions.toLong()) {
                             error("模型输出维度异常：${outShape.joinToString()}，期望 [1, n, $dimensions]")
                         }
-                        val buffer = output.floatBuffer.orElse(null)
-                            ?: error("无法读取模型输出的 float 缓冲")
+                        val buffer = output.floatBuffer ?: error("无法读取模型输出的 float 缓冲")
                         buffer.rewind()
                         if (buffer.remaining() < dimensions) error("模型输出数据不足")
                         val vector = FloatArray(dimensions)
