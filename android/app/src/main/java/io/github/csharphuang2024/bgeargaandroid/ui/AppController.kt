@@ -639,6 +639,11 @@ class AppController(context: Context) {
                 report.appendLine("similarity = ${dot(question, leave)} vs ${dot(question, expense)}")
             }
             report.appendLine("documents = ${repository.allDocuments().size}")
+            val conversationId = repository.createConversation("自检对话")
+            repository.appendMessage(conversationId, ChatMessage("测试问题", "测试回答", emptyList(), null))
+            val loaded = repository.conversationMessages(conversationId)
+            report.appendLine("chat = ${loaded.size} 条，首条=${loaded.firstOrNull()?.question}")
+            repository.deleteConversation(conversationId)
         } catch (t: Throwable) {
             report.appendLine("ERROR: ${t.javaClass.simpleName}: ${t.message}")
         }
