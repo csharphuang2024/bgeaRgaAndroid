@@ -75,9 +75,10 @@ similarity = 年假问题·年假段落=0.6134  vs  年假问题·报销段落=0
 # gentest
 llama.cpp = 1.1.0-dev / available=true
 model = Qwen2.5-0.5B-Instruct Q4_K_M（默认） / 468 MB
-rag = 1 个文本块，检索命中 2 条
+rag = 1 个文本块，检索命中 3 条
 hit = 示例：公司制度.md #0 距离=0.8554
-seconds = 5.16
+seconds = 7.71
+streamUpdates = 17
 answer = 员工入职满一年后，每年享有五天带薪年假。请至少提前三个工作日向直属主管提交申请，审批通过后方可休假。
 
 # dlmodel
