@@ -171,10 +171,11 @@ class AppController(context: Context) {
                     target = target,
                     expectedSize = ModelRepository.BUILTIN_SIZE,
                     expectedSha256 = ModelRepository.BUILTIN_SHA256,
-                ) { read, total ->
-                    modelProgress = if (total > 0) (read.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
-                    modelStatus = "已下载 ${read / 1024 / 1024} / ${total / 1024 / 1024} MB"
-                }
+                    onProgress = { read, total ->
+                        modelProgress = if (total > 0) (read.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
+                        modelStatus = "已下载 ${read / 1024 / 1024} / ${total / 1024 / 1024} MB"
+                    },
+                )
                 repository.registerName(ModelRepository.BUILTIN_ID, ModelRepository.BUILTIN_DISPLAY_NAME)
                 repository.select(ModelRepository.BUILTIN_ID)
             }
