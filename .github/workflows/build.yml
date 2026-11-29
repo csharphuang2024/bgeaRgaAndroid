@@ -55,7 +55,7 @@ jobs:
             -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_BACKEND_DL=OFF \
             -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
             -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_CURL=OFF
-          cmake --build "$RUNNER_TEMP/llama-build" -j"$(nproc)"
+          cmake --build "$RUNNER_TEMP/llama-build" --target llama -j"$(nproc)"
 
       - name: Build llama.cpp JNI
         run: |
