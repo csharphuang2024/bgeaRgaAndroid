@@ -41,19 +41,22 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_SELF_TEST = "selftest"
         /** adb shell am start ... --ez gentest true 触发本地生成自检（缺模型时自动下载） */
         const val EXTRA_GEN_TEST = "gentest"
+        /** adb shell am start ... --ez dlmodel true 触发默认模型下载自检 */
+        const val EXTRA_DOWNLOAD_TEST = "dlmodel"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val selfTest = intent?.getBooleanExtra(EXTRA_SELF_TEST, false) == true
         val genTest = intent?.getBooleanExtra(EXTRA_GEN_TEST, false) == true
+        val dlTest = intent?.getBooleanExtra(EXTRA_DOWNLOAD_TEST, false) == true
         setContent {
             BgeRgaTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    AppRoot(selfTest = selfTest, genTest = genTest)
+                    AppRoot(selfTest = selfTest, genTest = genTest, dlTest = dlTest)
                 }
             }
         }
@@ -62,7 +65,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppRoot(selfTest: Boolean = false, genTest: Boolean = false) {
+private fun AppRoot(selfTest: Boolean = false, genTest: Boolean = false, dlTest: Boolean = false) {
     val context = LocalContext.current
     val controller = remember { AppController(context) }
     val scope = rememberCoroutineScope()
@@ -70,6 +73,7 @@ private fun AppRoot(selfTest: Boolean = false, genTest: Boolean = false) {
         controller.initialize()
         if (selfTest) controller.runSelfTest()
         if (genTest) controller.runGenerationSelfTest()
+        if (dlTest) controller.runDownloadSelfTest()
     }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }

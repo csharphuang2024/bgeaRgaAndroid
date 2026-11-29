@@ -67,6 +67,8 @@ jobs:
             -o android/app/src/main/jniLibs/arm64-v8a/libllamabge.so \
             android/app/src/main/cpp/llama_jni.cpp \
             -Wl,--start-group $LIBS -Wl,--end-group -llog -lm -ldl
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded \
+            android/app/src/main/jniLibs/arm64-v8a/libllamabge.so
           "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d \
             android/app/src/main/jniLibs/arm64-v8a/libllamabge.so | grep NEEDED || true
           ls -lh android/app/src/main/jniLibs/arm64-v8a/

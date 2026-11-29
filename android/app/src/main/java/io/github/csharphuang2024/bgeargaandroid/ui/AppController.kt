@@ -569,7 +569,7 @@ class AppController(context: Context) {
             }
             if (model == null) error("模型仍不可用")
             report.appendLine("model = ${model.displayName} / ${model.sizeMb} MB / ${model.file.absolutePath}")
-            val sources = listOf(
+            var results = listOf(
                 io.github.csharphuang2024.bgeargaandroid.data.SearchResult(
                     source = "示例：公司制度.md",
                     chunkIndex = 0,
@@ -577,11 +577,22 @@ class AppController(context: Context) {
                     distance = 0.0,
                 ),
             )
+            val kb = knowledgeBase
+            if (kb != null) {
+                val sample = app.assets.open("samples/公司制度.md")
+                    .bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val chunks = kb.ingest("示例：公司制度.md", sample)
+                results = kb.search("年假怎么申请？", DEFAULT_TOP_K, null)
+                report.appendLine("rag = $chunks 个文本块，检索命中 ${results.size} 条")
+                results.firstOrNull()?.let {
+                    report.appendLine("hit = ${it.source} #${it.chunkIndex} 距离=${formatDistance(it.distance)}")
+                }
+            }
             val started = System.currentTimeMillis()
             val answer = withContext(Dispatchers.Default) {
                 val session = ensureGenerator(model)
                 session.generate(
-                    prompt = LocalPrompt.build("年假怎么申请？", sources),
+                    prompt = LocalPrompt.build("年假怎么申请？", results),
                     maxTokens = 200,
                     temperature = 0.3f,
                     topP = 0.9f,
@@ -597,6 +608,24 @@ class AppController(context: Context) {
         val text = report.toString()
         runCatching { File(app.filesDir, "gentest.txt").writeText(text) }
         Log.i("BgeRgaGenTest", text)
+        text
+    }
+
+    /** 下载自检：触发默认模型下载并报告结果（用于验证 App 内下载链路）。 */
+    suspend fun runDownloadSelfTest(): String = withContext(Dispatchers.IO) {
+        val report = StringBuilder()
+        try {
+            downloadBuiltinModel()
+            report.appendLine("status = ${modelStatus}")
+            report.appendLine("progress = ${(modelProgress * 100).toInt()}%")
+            val file = File(repository.modelsDir, ModelRepository.BUILTIN_FILENAME)
+            report.appendLine("file = ${file.absolutePath} size=${file.length()}")
+            report.appendLine("models = ${models.map { it.displayName + ":" + it.sizeMb + "MB" }}")
+        } catch (t: Throwable) {
+            report.appendLine("ERROR: ${t.javaClass.simpleName}: ${t.message}")
+        }
+        val text = report.toString()
+        runCatching { File(app.filesDir, "dltest.txt").writeText(text) }
         text
     }
 
