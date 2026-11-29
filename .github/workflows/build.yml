@@ -28,14 +28,15 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install NDK and CMake
         run: |
-          sdkmanager --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
-          echo "NDK=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
-          ls "$ANDROID_HOME/ndk/27.0.12077973" | head
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          echo "sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+          echo "NDK=$SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          ls "$SDK_ROOT/ndk/27.0.12077973" | head
 
       - name: Fetch llama.cpp v1.1.0
         run: |
