@@ -139,3 +139,66 @@ App 内点击「下载默认模型」即可拉取并校验；也支持通过 SAF
 
 设备实测建议：导入示例后提问「年假怎么申请？」，Top-1 应为 `示例：公司制度.md` 的第 0 块
 （内容含「年假」段落），距离通常明显小于其他块；再问「报销要多久内提交？」验证排序稳定性。
+
+## 9. 多格式文档库与富媒体回答（v1.2.0）
+
+新增 `documents` 表保存文档元数据：
+
+```sql
+CREATE TABLE documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL UNIQUE,     -- chunks.source 外键语义（本地：文件名）
+  display_name TEXT NOT NULL,      -- 同名可重复
+  kind TEXT NOT NULL,              -- TEXT/PDF/WORD/EXCEL/PPT/IMAGE/VIDEO/AUDIO/OTHER
+  mime TEXT NOT NULL,
+  file_path TEXT,                  -- 原始文件在 files/documents/ 下
+  content_hash TEXT NOT NULL,      -- 文件 SHA-256，用于「同名同内容」判定
+  size_bytes INTEGER NOT NULL,
+  chunk_count INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+```
+
+导入流程（`KnowledgeRepository.importFile`）：
+
+1. 复制来源到临时文件并计算 SHA-256；
+2. 同名且哈希一致 → 复用原文档（重新抽文本/切块/向量化，`updated=true`）；
+3. 同名但哈希不同 → 生成唯一 source（`本地：名称（2）`…）**追加**为新文档；
+4. 按扩展名识别类型并抽取文本：TXT/MD 直接读；PDF 用 PDFBox-Android；
+   DOCX/XLSX/PPTX 解包读 OOXML；图片/音视频用尺寸、时长等元数据生成可检索文本；
+5. 切块（300/50，最多 500 块）→ BGE 向量化 → 写入 chunks/chunk_vectors；
+6. 原始文件保存在 `files/documents/`，通过 `FileProvider` 打开/分享。
+
+检索结果（`SearchResult`）新增 `documentId` 与 `kind`：界面据此渲染附件卡片——
+图片内联预览，文档/PDF 打开，视频/音频播放，统一提供分享。MCP 的检索结果也包含这两个字段。
+
+## 10. 对话历史
+
+`conversations(id, title, messages_json, created_at, updated_at)`；
+消息（含问答、检索结果、错误）由 `ChatJson` 序列化为 JSON 存储。
+`AppController` 首次提问时自动建会话，之后追加消息；问答页可新建、切换、删除会话。
+
+## 11. MCP 服务
+
+- 实现：NanoHTTPD + JSON-RPC 2.0（`POST /mcp`），Stateless；`initialize` / `tools/list` /
+  `tools/call` / `ping`；
+- 鉴权：`Authorization: Bearer <token>`，token 由 `AppSettings` 生成并持久化；
+- 绑定：默认 `127.0.0.1`，设置里可切换 `0.0.0.0`（局域网）；
+- 保活：`McpService` 前台服务（specialUse）在启动时打开知识库并启动 MCP；
+- 工具：`kb_search`、`kb_ask`、`kb_list_documents`、`kb_get_document`、`kb_preview_document`、
+  `kb_ingest_text`、`kb_ingest_base64`、`kb_delete_document`、`kb_rename_document`、`kb_stats`；
+- 二进制导入：Base64 字符串放在 `content_base64`（≤ 30 MB），`name` 需带扩展名。
+
+> 注意：请求体必须按 UTF-8 原始字节读取（不能用 NanoHTTPD 默认表单解析），否则中文会乱码。
+
+## 12. 验证记录（v1.2.0，真机）
+
+- `selftest`：sqlite-vec v0.1.6、512 维；相似度 0.5674（年假）vs 0.4354（报销）；
+  对话历史写入并读回 1 条。
+- `gentest`：llama.cpp 1.1.0-dev、468 MB 模型、7.71 秒、流式回调 17 次。
+- MCP：`initialize`/`tools/list`/`kb_stats`/`kb_list_documents` 正常；401 鉴权生效。
+- 多格式：通过 MCP 导入自制 DOCX / XLSX / PDF，分别识别为 WORD / EXCEL / PDF，
+  文本抽取正确；查询「年会什么时候举行？」命中 DOCX（0.9522）、
+  「杭州住宿报销上限多少？」命中 XLSX（0.6747）、英文查询命中 PDF（0.6771）。
+- 导入规则：同名同内容再导入 → `updated=true` 且 id 不变；同名不同内容 → 新文档 id。
+- 对话与文档删除、重命名、预览接口均验证通过。

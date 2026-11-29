@@ -1,8 +1,11 @@
 package io.github.csharphuang2024.bgeargaandroid.ui
 
 import android.content.ClipData
+import android.content.Intent
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -204,6 +207,24 @@ fun SettingsDialog(controller: AppController, onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    Uri.parse("package:" + context.packageName),
+                                ),
+                            )
+                        }
+                    }) { Text("电池优化白名单") }
+                    Text(
+                        "后台被系统冻结会导致 MCP 暂时不可用；建议加入白名单并允许自启动。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
 
                 // ---------------- Ollama ----------------
                 HorizontalDivider()
